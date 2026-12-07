@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -146,6 +147,49 @@ func TestLogExportDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, "primary", all[2]["channel_name"])
 			assert.Contains(t, all[2]["other"], "admin_info")
 			assert.Equal(t, true, all[3]["success"])
+
+			t.Run("token names", func(t *testing.T) {
+				const literal = `ops!%_\Key`
+				logs := []model.Log{
+					{UserId: 1, TokenId: 4, TokenName: "Model test", CreatedAt: now},
+					{UserId: 2, TokenName: "Model test", CreatedAt: now},
+					{UserId: 1, TokenId: 5, TokenName: literal, CreatedAt: now},
+					{UserId: 1, TokenId: 6, TokenName: "ops!ABXKey", CreatedAt: now},
+					{UserId: 2, TokenId: 7, TokenName: "model test", CreatedAt: now},
+					{UserId: 1, TokenId: 8, TokenName: "old", CreatedAt: now - 400*24*3600},
+				}
+				require.NoError(t, model.LOG_DB.Create(&logs).Error)
+				all := callLogHandler(t, GetAllLogTokenNames, 3, common.RoleAdminUser, query+"&q=MoDeL")[0]
+				require.Equal(t, true, all["success"])
+				assert.Equal(t, []any{
+					map[string]any{"token_name": "Model test", "system": true},
+					map[string]any{"token_name": "model test", "system": false},
+				}, all["data"])
+
+				own := callLogHandler(t, GetUserLogTokenNames, 1, common.RoleAdminUser, query+"&q=model&user_id=2")[0]
+				assert.Equal(t, []any{map[string]any{"token_name": "Model test", "system": false}}, own["data"])
+				matched := callLogHandler(t, GetUserLogTokenNames, 1, common.RoleCommonUser, query+"&q="+url.QueryEscape(`!%_\k`))[0]
+				assert.Equal(t, []any{map[string]any{"token_name": literal, "system": false}}, matched["data"])
+				missing := callLogHandler(t, GetUserLogTokenNames, 1, common.RoleCommonUser, "q=old")[0]
+				assert.Equal(t, []any{}, missing["data"])
+				bounded := callLogHandler(t, GetAllLogTokenNames, 3, common.RoleAdminUser, query+"&q=old")[0]
+				assert.Equal(t, []any{}, bounded["data"])
+
+				// More names than a single dropdown response: a search can still
+				// reach any historical name, and system labels stay visible by default.
+				many := make([]model.Log, 101)
+				for i := range many {
+					many[i] = model.Log{UserId: 1, TokenId: i + 1, TokenName: fmt.Sprintf("group-%03d", i), CreatedAt: now}
+				}
+				require.NoError(t, model.LOG_DB.Create(&many).Error)
+				defaults := callLogHandler(t, GetAllLogTokenNames, 3, common.RoleAdminUser, query)[0]
+				require.Equal(t, true, defaults["success"])
+				options := defaults["data"].([]any)
+				require.Len(t, options, 100)
+				assert.Equal(t, map[string]any{"token_name": "Model test", "system": true}, options[0])
+				last := callLogHandler(t, GetAllLogTokenNames, 3, common.RoleAdminUser, query+"&q=group-100")[0]
+				assert.Equal(t, []any{map[string]any{"token_name": "group-100", "system": false}}, last["data"])
+			})
 		})
 	}
 }
@@ -171,6 +215,7 @@ func TestLogExportRules(t *testing.T) {
 		assert.Equal(t, map[string]any{"days": float64(365)}, rejected[0]["message_params"])
 
 		assert.Equal(t, false, callLogHandler(t, GetUserLogs, 1, common.RoleCommonUser, tooLong)[0]["success"])
+		assert.Equal(t, false, callLogHandler(t, GetUserLogTokenNames, 1, common.RoleCommonUser, tooLong)[0]["success"])
 		assert.Equal(t, false, callLogHandler(t, GetLogsSelfStat, 1, common.RoleCommonUser, tooLong)[0]["success"])
 		assert.Equal(t, true, callLogHandler(t, GetUserLogs, 3, common.RoleAdminUser, tooLong)[0]["success"], "administrators search their own logs without a limit")
 

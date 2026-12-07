@@ -51,6 +51,7 @@ import type { CommonLogFilters } from '../types'
 import { CommonLogsStats } from './common-logs-stats'
 import { CompactDateTimeRangePicker } from './compact-date-time-range-picker'
 import { ExportLogsDialog } from './dialogs/export-logs-dialog'
+import { LogTokenNameFilter } from './log-token-name-filter'
 import {
   LogsFilterField,
   LogsFilterInput,
@@ -435,15 +436,12 @@ export function CommonLogsFilterBar<TData>(
   )
   const advancedFilters = (
     <>
-      <LogsFilterField>
-        <LogsFilterInput
-          placeholder={t('Token Name')}
-          className={sensitiveInputClass}
-          value={filters.token || ''}
-          onChange={(e) => handleChange('token', e.target.value)}
-          onKeyDown={handleKeyDown}
-        />
-      </LogsFilterField>
+      <LogTokenNameFilter
+        filters={filters}
+        maskClassName={sensitiveInputClass}
+        onValueChange={(value) => handleChange('token', value)}
+        onKeyDown={handleKeyDown}
+      />
       {isAdmin && (
         <LogsFilterField>
           <LogsFilterInput
@@ -487,6 +485,7 @@ export function CommonLogsFilterBar<TData>(
   return (
     <LogsFilterToolbar
       table={props.table}
+      defaultAdvancedOpen
       compactMobile
       stats={statsBar}
       actionStart={sensitiveToggle}

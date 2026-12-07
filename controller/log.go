@@ -94,6 +94,35 @@ func GetUserLogs(c *gin.Context) {
 	return
 }
 
+func GetAllLogTokenNames(c *gin.Context) {
+	getLogTokenNames(c, nil)
+}
+
+func GetUserLogTokenNames(c *gin.Context) {
+	userID := c.GetInt("id")
+	getLogTokenNames(c, &userID)
+}
+
+func getLogTokenNames(c *gin.Context, userID *int) {
+	start, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
+	end, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
+	if userID != nil && c.GetInt("role") < common.RoleAdminUser {
+		var err error
+		start, err = limitLogTimeRange(start, end)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	}
+	names, err := model.GetLogTokenNames(c.Request.Context(), userID, start, end, c.Query("q"))
+	if err != nil {
+		common.SysError(common.LogText("failed to query log token names: %s", err.Error()))
+		common.ApiErrorT(c, "Failed to query logs")
+		return
+	}
+	common.ApiSuccess(c, names)
+}
+
 // ExportAllLogs streams every user's logs matching the search.
 func ExportAllLogs(c *gin.Context) {
 	exportLogs(c, true)

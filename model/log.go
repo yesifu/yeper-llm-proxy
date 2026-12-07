@@ -593,6 +593,43 @@ func GetAllLogs(filter LogFilter, startIdx int, num int) (logs []*Log, total int
 
 const logSearchCountLimit = 10000
 
+type LogTokenNameOption struct {
+	TokenName string `json:"token_name"`
+	System    bool   `json:"system" gorm:"column:is_system"`
+}
+
+// GetLogTokenNames lists names recorded in the log database, including renamed
+// or deleted tokens. A nil userID requests the administrator's all-users scope.
+func GetLogTokenNames(ctx context.Context, userID *int, start, end int64, search string) ([]LogTokenNameOption, error) {
+	tx := LOG_DB.WithContext(ctx).Model(&Log{}).Where("logs.token_name <> ''")
+	if userID != nil {
+		tx = tx.Where("logs.user_id = ?", *userID)
+	}
+	if start != 0 {
+		tx = tx.Where("logs.created_at >= ?", start)
+	}
+	if end != 0 {
+		tx = tx.Where("logs.created_at <= ?", end)
+	}
+	if search != "" {
+		if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
+			tx = tx.Where("positionCaseInsensitiveUTF8(logs.token_name, ?) > 0", search)
+		} else {
+			term := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(search)
+			tx = tx.Where("LOWER(logs.token_name) LIKE LOWER(?) ESCAPE '!'", "%"+term+"%")
+		}
+	}
+	name := "logs.token_name"
+	if common.UsingLogDatabase(common.DatabaseTypeMySQL) {
+		// A case-insensitive database collation may collapse distinct token names.
+		name = "CAST(logs.token_name AS BINARY)"
+	}
+	options := make([]LogTokenNameOption, 0)
+	err := tx.Select(name + " AS token_name, MAX(CASE WHEN logs.token_id = 0 THEN 1 ELSE 0 END) AS is_system").
+		Group(name).Order("is_system DESC").Order(name).Limit(100).Scan(&options).Error
+	return options, err
+}
+
 func GetUserLogs(userId int, filter LogFilter, startIdx int, num int) (logs []*Log, total int64, err error) {
 	tx, err := filter.apply(LOG_DB.Where("logs.user_id = ?", userId))
 	if err != nil {

@@ -17,7 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api, getFreshAuthHeaders, type ApiRequestConfig } from '@/lib/api'
-import { createServerError } from '@/lib/server-error-message'
+import {
+  createServerError,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 
 import type { UsageLog } from './data/schema'
 import { buildQueryParams } from './lib/query-params'
@@ -80,6 +83,19 @@ export const getAllLogs = (params: GetLogsParams = {}) =>
 export const getUserLogs = (
   params: Omit<GetLogsParams, 'username' | 'channel'> = {}
 ) => fetchLogs('/api/log', params, false)
+
+export async function getLogTokenNames(
+  isAdmin: boolean,
+  params: { start_timestamp?: number; end_timestamp?: number; q?: string },
+  signal: AbortSignal
+) {
+  const path = buildApiPath('/api/log', isAdmin)
+  const res = await api.get<{
+    success: boolean
+    data: { token_name: string; system: boolean }[]
+  }>(`${path}/token-names?${buildQueryParams(params)}`, { signal })
+  return requireServerSuccess(res.data).data
+}
 
 export const getLogStats = (params: GetLogStatsParams = {}) =>
   fetchLogStats('/api/log', params, true)

@@ -70,11 +70,11 @@ function Fixture() {
     </UsageLogsProvider>
   )
 }
-async function renderMobileFilter() {
+async function renderCommonFilter(viewport: 'mobile' | 'desktop' = 'mobile') {
   const original = window.matchMedia
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
     ...original(query),
-    matches: query === '(max-width: 640px)',
+    matches: viewport === 'mobile' && query === '(max-width: 640px)',
   }))
   vi.spyOn(api, 'get').mockImplementation(async (url) => ({
     data: {
@@ -107,7 +107,7 @@ async function renderMobileFilter() {
       <RouterProvider router={router} />
     </QueryClientProvider>
   )
-  await screen.findByRole('button', { name: 'Filter' })
+  await screen.findByRole('button', { name: 'Search' })
   return router
 }
 afterEach(async () => {
@@ -125,7 +125,7 @@ afterEach(async () => {
 })
 
 it('applies the selected mobile date range directly and resets pagination while retaining filters', async () => {
-  const router = await renderMobileFilter()
+  const router = await renderCommonFilter()
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: /^\d{4}-\d{2}/ }))
   fireEvent.change(screen.getByLabelText('Start Time'), {
@@ -147,7 +147,7 @@ it('applies the selected mobile date range directly and resets pagination while 
 })
 
 it('applies mobile drawer filters only when Search is pressed', async () => {
-  const router = await renderMobileFilter()
+  const router = await renderCommonFilter()
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Filter' }))
   const dialog = await screen.findByRole('dialog', { name: 'Filter' })
@@ -171,7 +171,7 @@ it('applies mobile drawer filters only when Search is pressed', async () => {
 })
 
 it('keeps all quick actions visible without opening a menu', async () => {
-  await renderMobileFilter()
+  await renderCommonFilter()
   const user = userEvent.setup()
   for (const name of ['Hide', 'Filter', 'Search', 'Export', 'View']) {
     expect(screen.getByRole('button', { name })).toBeVisible()
@@ -252,8 +252,21 @@ it('places the end action between Search and View on desktop', () => {
   expect(names.slice(-4)).toEqual(['Reset', 'Search', 'Export', 'View'])
 })
 
+it('opens advanced filters by default on desktop and lets users collapse and reopen them', async () => {
+  await renderCommonFilter('desktop')
+  const user = userEvent.setup()
+  const toggle = screen.getByRole('button', { name: 'Collapse' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByPlaceholderText('Request ID')).toBeVisible()
+  await user.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByPlaceholderText('Request ID')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Expand' }))
+  expect(screen.getByPlaceholderText('Request ID')).toBeVisible()
+})
+
 it('collapses only date and statistics while keeping the right-hand quick actions visible', async () => {
-  await renderMobileFilter()
+  await renderCommonFilter()
   const user = userEvent.setup()
   const date =
     screen
